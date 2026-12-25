@@ -164,7 +164,7 @@ module BookshelfApp
       set qr_url = BookContract.item_view_url(state.cfg.origin, focused.id)
     end
     return (
-      <Screen padding={48} gap={22} test_id="tv-screen">
+      <Screen padding={48} gap={26} test_id="tv-screen">
         <Row gap={18} align="center">
           <Heading size={42}>Waypost Bookshelf Live</Heading>
           <Spacer flex={1} />
@@ -180,7 +180,7 @@ module BookshelfApp
               <Caption size={22} color="theme.accent">{focused.category}</Caption>
               <Heading size={36} test_id="tv-focused-title">{focused.title}</Heading>
               <Title size={26} color="theme.muted">{focused.author}</Title>
-              <Body size={24}>{focused.notes}</Body>
+              <Body size={22} lines={2}>{focused.notes}</Body>
               <Row gap={16}>
                 <Button variant="secondary" size={22} on_press="focus_prev" test_id="tv-focus-prev">Prev Book</Button>
                 <Button variant="primary" size={22} on_press="focus_next" test_id="tv-focus-next">Next Book</Button>
@@ -192,6 +192,7 @@ module BookshelfApp
             </Card>
           </Row>
         </When>
+        <Spacer size={18} />
         <Shelf title="Catalog Shelf" gap={22} test_id="tv-book-shelf">
           {shown.map(bind(BookshelfApp.render_tv_card, focused_id))}
         </Shelf>
