@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+: "${NEWS_TOKEN:?Start the server with NEWS_TOKEN set first}"
+base="http://127.0.0.1:${HEY_PORT:-${JYT_PORT:-3000}}"
+file="${1:-announcement.md}"
+cd "$(dirname "$file")"
+file=$(basename "$file")
+test -s "$file"
+post() {
+  curl -fsS -H @<(printf 'X-Editor-Token: %s\n' "$NEWS_TOKEN") \
+    -H "Content-Type: $1" --data-binary "@$2" "$base/$3"
+}
+upload() {
+  post "$1" "$2" media | plutil -extract id raw -o - -
+}
+logo=$(upload image/png logo.png)
+audio=$(upload audio/wav opening.wav)
+sed -e "s|(logo\.png)|(/media/$logo)|g" \
+    -e "s|(opening\.wav)|(/media/$audio#audio)|g" "$file" | post text/markdown - posts
+echo

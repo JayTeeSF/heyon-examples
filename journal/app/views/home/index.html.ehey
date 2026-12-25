@@ -1,0 +1,23 @@
+<div class="label">From the desk of Jay</div>
+<% if len(posts) == 0 -%>
+  <h1>Nothing published yet.</h1>
+  <p>Perhaps I should write something.</p>
+<% end -%>
+<% for post in posts -%>
+  <article>
+    <h1><%= post.title %></h1>
+    <%= post.html %>
+  </article>
+<% end -%>
+
+<script>
+  const sounds = 'article a[href^="/media/"][href$="#audio"]'
+  for (const link of document.querySelectorAll(sounds)) {
+    const player = new Audio()
+    player.controls = true
+    player.preload = 'metadata'
+    player.src = link.href
+    player.setAttribute('aria-label', link.textContent)
+    link.replaceWith(player)
+  }
+</script>

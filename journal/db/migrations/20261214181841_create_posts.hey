@@ -1,0 +1,22 @@
+import 'pkg:hey_record/migrations'
+import 'pkg:hey_record/schema'
+
+private fn mig_20261214181841_up(dialect)
+  return HeySchema.create_table(dialect, 'posts', [
+    HeySchema.id_column('id')
+    , HeySchema.column('title', 'string', {null: false})
+    , HeySchema.column('body', 'text', {null: false})
+  ], {if_not_exists: true})
+end
+
+private fn mig_20261214181841_down(dialect)
+  return HeySchema.drop_table(dialect, 'posts', {if_exists: true})
+end
+
+module Migration20261214181841CreatePosts
+  exposes definition
+
+  fn definition()
+    return HeyMigrations.define('20261214181841', 'create_posts', {up_plan: mig_20261214181841_up, down_plan: mig_20261214181841_down})
+  end
+end

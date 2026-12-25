@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "journal",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "registry": "https://www.heyon.dev/packages/registry-v1.json",
+  "dependencies": {
+    "hey_waypost": ">=0.1.14 <0.3.0",
+    "hey_web": ">=0.1.0 <0.3.0",
+    "hey_record": ">=0.2.0 <0.3.0",
+    "hey_sqlite3": ">=0.1.0 <0.3.0"
+  }
+}

@@ -1,0 +1,17 @@
+import './20260101000001_init.hey'
+import './20261214181841_create_posts.hey'
+import './20261214214903_create_waypost_drafts.hey'
+# [hey-waypost:migration-imports]
+
+module AppMigrations
+  exposes all
+
+  fn all()
+    return [
+      Migration20260101000001Init.definition()
+            , Migration20261214181841CreatePosts.definition()
+      , Migration20261214214903CreateWaypostDrafts.definition()
+# [hey-waypost:migration-entries]
+    ]
+  end
+end

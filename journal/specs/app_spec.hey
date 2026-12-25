@@ -1,0 +1,47 @@
+import 'stdlib:Minispec'
+import 'pkg:hey_waypost/app'
+import 'pkg:hey_waypost/database'
+import 'pkg:hey_waypost/test_harness'
+import '../config/routes.hey'
+import '../db/migrations/index.hey'
+
+program
+  let s = Minispec.suite('journal app spec')
+  let db_path = WaypostTest.temp_db('tmp/test_db', 'journal_spec')
+  let conn_res = WaypostTest.migrate_test_db(db_path, AppMigrations.all())
+  set s = Minispec.to_be_true(s, 'migrations apply cleanly', conn_res.ok)
+  if conn_res.ok == false
+    fail 'Could not migrate the blog test database'
+  end
+  let db = conn_res.value
+  let reader = {worker_resource: {db: db}}
+  let app = WaypostApp.app({name: 'journal', routes: AppRoutes.build()})
+
+  let home = WaypostTest.dispatch(app, 'GET', '/', reader)
+  set s = WaypostTest.assert_status(s, 'news', home, 200)
+  set s = Minispec.to_include(s, 'page title', home.body, 'News · Heyon')
+  let message = 'Nothing published yet.'
+  set s = Minispec.to_include(s, 'no posts', home.body, message)
+
+  let sql = 'INSERT INTO posts (title, body) VALUES (?, ?)'
+  let saved = WaypostDb.execute(db, sql, ['First post', '<p>Hello</p>'])
+  if saved.ok == false
+    fail 'Could not insert the test post'
+  end
+  let news = WaypostTest.dispatch(app, 'GET', '/', reader)
+  set s = Minispec.to_include(s, 'one post', news.body, '<h1>First post</h1>')
+  set s = Minispec.to_equal(s, 'hide the empty message', find(news.body, message), -1)
+  let closed = WaypostDb.close(db)
+
+  let about = WaypostTest.dispatch(app, 'GET', '/about', {})
+  set s = Minispec.to_include(s, 'principles', about.body, 'I still like programming.')
+  let edit = WaypostTest.dispatch(app, 'GET', '/editor', {})
+  set s = WaypostTest.assert_status(s, 'editor off by default', edit, 404)
+  let list = WaypostTest.dispatch(app, 'GET', '/editor/posts', {})
+  set s = WaypostTest.assert_status(s, 'private dashboard', list, 404)
+  let post = WaypostTest.dispatch(app, 'POST', '/posts', {})
+  set s = WaypostTest.assert_status(s, 'no anonymous posts', post, 404)
+  let media = WaypostTest.dispatch(app, 'POST', '/media', {})
+  set s = WaypostTest.assert_status(s, 'no anonymous uploads', media, 404)
+  Minispec.finish(s)
+end

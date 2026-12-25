@@ -1,0 +1,27 @@
+import 'pkg:hey_waypost/resource'
+import 'pkg:hey_waypost/views'
+import 'pkg:hey_waypost/page'
+import '../models/post.hey'
+
+private fn news_page(bindings)
+  return WaypostPage.render('app/views/home/index.html.ehey', bindings)
+end
+
+# Only the Markdown publisher writes post bodies.
+private fn published(row)
+  return {title: WaypostViews.h(row.title), html: row.body}
+end
+
+module HomeController
+  exposes index, about
+
+  fn index(request)
+    let page = {title: 'News', render: news_page, present: published}
+    return WaypostResource.index(request, PostModel.resource(), page)
+  end
+
+  fn about(request)
+    let view = 'app/views/home/about.html.ehey'
+    return WaypostPage.render(view, {title: 'Principles'})
+  end
+end

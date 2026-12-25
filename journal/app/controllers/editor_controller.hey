@@ -1,0 +1,41 @@
+import 'pkg:hey_waypost/controller'
+import 'pkg:hey_waypost/publishing'
+import 'pkg:hey_waypost/page'
+import '../models/post.hey'
+import '../policies/post_policy.hey'
+
+module EditorController
+  exposes form, recent, open_draft, change, publish, upload, media
+
+  fn form(request)
+    if !PostPolicy.access().enabled
+      return WaypostController.not_found('Editor disabled')
+    end
+    let view = 'app/views/editor/new.html.ehey'
+    return WaypostPage.render(view, {title: 'Publishing desk'})
+  end
+
+  fn recent(request)
+    return WaypostPublishing.recent(request, PostModel.resource(), PostPolicy.access())
+  end
+
+  fn open_draft(request)
+    return WaypostPublishing.open_draft(request, PostModel.resource(), PostPolicy.access())
+  end
+
+  fn change(request)
+    return WaypostPublishing.change(request, PostModel.resource(), PostPolicy.access())
+  end
+
+  fn publish(request)
+    return WaypostPublishing.publish(request, PostModel.resource(), PostPolicy.access())
+  end
+
+  fn upload(request)
+    return WaypostPublishing.upload(request, PostPolicy.access())
+  end
+
+  fn media(request)
+    return WaypostPublishing.media(request, PostModel.resource(), PostPolicy.access())
+  end
+end

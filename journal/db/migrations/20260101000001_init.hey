@@ -1,0 +1,22 @@
+import 'pkg:hey_record/migrations'
+import 'pkg:hey_record/schema'
+
+private fn mig_init_up(dialect)
+  return HeySchema.create_table(dialect, 'app_metadata', [
+    HeySchema.id_column('id'),
+    HeySchema.column('key', 'string', {null: false, unique: true}),
+    HeySchema.column('value', 'text', {null: false})
+  ], {if_not_exists: true})
+end
+
+private fn mig_init_down(dialect)
+  return HeySchema.drop_table(dialect, 'app_metadata', {if_exists: true})
+end
+
+module Migration20260101000001Init
+  exposes definition
+
+  fn definition()
+    return HeyMigrations.define('20260101000001', 'init', {up_plan: mig_init_up, down_plan: mig_init_down})
+  end
+end

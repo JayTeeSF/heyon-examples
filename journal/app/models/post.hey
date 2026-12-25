@@ -1,0 +1,13 @@
+import 'pkg:hey_waypost/resource'
+import '../../config/app.hey'
+
+module PostModel
+  exposes resource
+
+  fn resource()
+    let model = WaypostResource.model(
+      'post', 'posts', ['title', 'body'], AppConfig.open_writer
+    )
+    return {...model, order: 'desc'}
+  end
+end

@@ -1,0 +1,255 @@
+<section id="editor">
+  <div class="label" id="badge">Publishing desk</div>
+  <form id="unlock" method="post" autocomplete="off">
+    <h1>Publishing dashboard</h1>
+    <label for="key">Access key</label>
+    <input id="key" type="password" autocomplete="off" minlength="32" required>
+    <button>Open dashboard</button>
+  </form>
+  <section id="dashboard" hidden>
+    <h1>Posts</h1>
+    <p id="notice" role="status"></p>
+    <div class="actions">
+      <button id="create">New post</button>
+      <a href="/">View site</a>
+      <button id="lock" class="quiet">Lock</button>
+    </div>
+    <p class="label" id="count"></p>
+    <ol></ol>
+  </section>
+  <form id="draft" method="post" autocomplete="off" hidden>
+    <h1 id="heading">New post</h1>
+    <div id="assets">
+    <label for="files">Open a Markdown draft and its attachments</label>
+    <input id="files" type="file" multiple accept=".md,.png,.jpg,.jpeg,.wav,.mp4">
+    <output id="selection">You can also write below. Attachments up to 1 MiB each.</output>
+    </div>
+    <label for="source">Markdown</label>
+    <textarea id="source" rows="8" required placeholder="# A title, then a blank line and the story"></textarea>
+    <div class="actions">
+      <button id="save" type="submit">Save draft</button>
+      <button id="look" type="button" class="quiet">Preview</button>
+      <button type="button" class="quiet" id="back">Back to posts</button>
+    </div>
+  </form>
+  <section id="preview" hidden>
+    <div class="actions">
+      <button id="submit">Send for review</button>
+      <button id="publish">Publish</button>
+      <button id="return" class="quiet">Return to editor</button>
+      <button id="revise" class="quiet">Back</button>
+    </div>
+    <article></article>
+  </section>
+  <button id="unpublish" class="quiet" hidden>Unpublish</button>
+  <p id="feedback" role="status"></p>
+</section>
+<style>
+  #editor { font: 16px/1.4 system-ui; padding-bottom: 1em }
+  #editor label { display: block; font-weight: 650 }
+  #editor input, #editor textarea, #editor button {
+    box-sizing: border-box; padding: .65em; font: inherit; border: 1px solid;
+    border-radius: 5px; color: inherit; min-width: 0 }
+  #editor input, #editor textarea { width: 100%; background: #fffdf8 }
+  #editor textarea { font: 16px/1.45 monospace; margin: .4em 0 }
+  #editor output { display: block; margin: .5em 0 1em; overflow-wrap: anywhere }
+  #editor .actions { display: flex; align-items: center; gap: .75em; flex-wrap: wrap }
+  #editor #key { margin: .5em 0 1em }
+  #editor .quiet { background: transparent; color: inherit }
+  #editor ol { padding: 0; list-style: none; margin: 0 }
+  #editor li { border-top: 1px solid; padding: .75em 0; font: 24px Georgia; overflow-wrap: anywhere }
+  #editor #notice { margin: 0 0 1em; color: #075c51; font-weight: 650 }
+  #editor button { color: white; background: #075c51; padding-inline: 1.5em;
+    font-weight: bold; cursor: pointer }
+  #editor button:disabled { opacity: .6 }
+  #editor #feedback { color: #952f19; margin-top: .75em }
+  #editor [hidden] { display: none }
+  #editor li { display: flex; align-items: center; justify-content: space-between; gap: .8em }
+  #editor li button { font: inherit; color: #075c51; text-align: left; border: 0;
+    background: transparent; padding: 0; overflow-wrap: anywhere }
+  #editor small { font: bold 13px system-ui; flex-shrink: 0 }
+  #editor #unpublish { margin: 1em 0; color: #952f19 }
+  #editor article { padding: 1.6em 0; font: 22px/1.4 Georgia }
+  #editor article a { pointer-events: none }
+  #editor img, #editor audio { max-width: 100% }
+</style>
+<script>
+  const $ = q => document.querySelector('#editor ' + q)
+  const path = '/editor/posts'
+  const source = $('#source'), files = $('#files'), form = $('#draft')
+  const types = { png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg',
+                  wav:'audio/wav', mp4:'video/mp4' }
+  const ext = file => file.name.split('.').pop().toLowerCase()
+  let row, actions = [], attachments = [], urls = [], working = false
+  const can = action => actions.includes(action)
+  const dirty = () => source.value !== row.source || attachments.length > 0
+
+  function show(id) {
+    for (const name of ['unlock', 'dashboard', 'draft', 'preview'])
+      $('#' + name).hidden = id !== name
+    $('#feedback').textContent = ''
+    $('#unpublish').hidden = id !== 'draft' || !can('unpublish') || !row.live_id
+    if (id !== 'preview') {
+      urls.forEach(url => URL.revokeObjectURL(url))
+      urls = []
+      $('#preview article').replaceChildren()
+    }
+    window.scrollTo(0, 0)
+  }
+
+  async function perform(job) {
+    if (working) return
+    working = true
+    $('#feedback').textContent = ''
+    try { await job() }
+    catch (error) { $('#feedback').textContent = error.message }
+    finally { working = false }
+  }
+
+  async function request(url, body, type, binary) {
+    const headers = { 'X-Editor-Token': $('#key').value }
+    if (body) headers['Content-Type'] = type || 'application/json'
+    const res = await fetch(url, {
+      headers, body: type ? body : JSON.stringify(body),
+      method: body ? 'POST' : 'GET', mode: 'same-origin',
+      cache: 'no-store', redirect: 'error'
+    })
+    if (res.status === 404) throw Error('Check the access key or reopen the dashboard.')
+    if (res.status === 409) throw Error('The post changed. Reopen it before continuing.')
+    if (res.status === 403) throw Error('This role cannot do that.')
+    if (!res.ok) throw Error('Check the draft and attachments. HTTP ' + res.status)
+    return binary ? res.blob() : res.json()
+  }
+
+  async function refresh(message) {
+    const result = await request(path)
+    actions = result.actions
+    $('#badge').textContent = 'Publishing desk  /  ' + result.role
+    $('#create').hidden = !can('save')
+    const list = $('ol')
+    list.replaceChildren()
+    for (const post of result.posts) {
+      const item = document.createElement('li')
+      const title = document.createElement('button')
+      title.textContent = post.title
+      title.onclick = () => perform(async () => openPost(await request(path + '/' + post.id)))
+      const state = document.createElement('small')
+      state.textContent = {draft:'Draft', review:'In review', published:'Published'}[post.stage]
+      if (post.live_id && post.stage !== 'published') state.textContent += ' · Live copy'
+      item.append(title, state)
+      list.append(item)
+    }
+    $('#notice').textContent = message
+    $('#count').textContent = result.posts.length
+      ? 'Most recent · ' + result.posts.length : 'Nothing published yet.'
+    show('dashboard')
+  }
+
+  function openPost(post) {
+    row = post
+    attachments = []
+    form.reset()
+    $('#heading').textContent = row.id ? row.title : 'New post'
+    $('#assets').hidden = !can('save') || !can('upload')
+    $('#save').hidden = !can('save')
+    source.readOnly = !can('save')
+    source.value = row.source
+    $('output').textContent = 'Choose a draft or write below. Maximum 1 MiB per attachment.'
+    show('draft')
+  }
+
+  $('#unlock').onsubmit = event => {
+    event.preventDefault()
+    perform(() => refresh(''))
+  }
+  $('#create').onclick = () => openPost({id:0, revision:0, source:'', live_id:0})
+  $('#back').onclick = () => {
+    if (!dirty() || confirm('Discard unsaved changes?')) perform(() => refresh(''))
+  }
+  $('#lock').onclick = () => location.reload()
+  addEventListener('pagehide', () => { $('#key').value = '' })
+  addEventListener('pageshow', e => { if (e.persisted) location.reload() })
+
+  files.onchange = () => perform(async () => {
+    const picked = Array.from(files.files)
+    const drafts = picked.filter(f => ext(f) === 'md')
+    if (drafts.length > 1) throw Error('Choose one Markdown file.')
+    if (drafts.length && drafts[0].size > 65536) throw Error('Draft exceeds 64 KiB.')
+    if (drafts.length) source.value = await drafts[0].text()
+    attachments = picked.filter(f => ext(f) !== 'md')
+    $('output').textContent = picked.map(f => f.name).join(' · ')
+  })
+
+  const change = (action, values = {}) => request(path, {
+    id:row.id, revision:row.revision, action, ...values
+  })
+
+  async function save() {
+    let text = source.value
+    for (const file of attachments) {
+      if (!Object.hasOwn(types, ext(file)) || !file.size || file.size > 1048576)
+        throw Error('Check the format and size of ' + file.name)
+      if (!text.includes('(' + file.name + ')'))
+        throw Error('Link to ' + file.name + ' in your Markdown.')
+    }
+    for (const file of attachments) {
+      const saved = await request('/media', file, types[ext(file)])
+      const suffix = ext(file) === 'wav' ? '#audio' : ''
+      text = text.replaceAll('(' + file.name + ')', '(/media/' + saved.id + suffix + ')')
+    }
+    const saved = await change('save', {source:text})
+    openPost(await request(path + '/' + (row.id || saved.id)))
+    $('#feedback').textContent = 'Draft saved.'
+  }
+
+  form.onsubmit = event => {
+    event.preventDefault()
+    perform(save)
+  }
+
+  $('#look').onclick = () => perform(async () => {
+    if (dirty() && can('save')) await save()
+    if (!row.id || row.invalid) throw Error('Start with # and a title. Add a body and valid links.')
+    const article = $('#preview article')
+    const title = document.createElement('h1')
+    title.textContent = row.title
+    article.replaceChildren(title)
+    const template = document.createElement('template')
+    template.innerHTML = row.html
+    for (const element of template.content.querySelectorAll('img, a')) {
+      const target = element.getAttribute('src') || element.getAttribute('href') || ''
+      element.removeAttribute('href')
+      element.removeAttribute('src')
+      if (!/^\/media\/[0-9a-f]{32}(#audio)?$/.test(target)) {
+        if (element.tagName === 'IMG') element.replaceWith(element.alt)
+        continue
+      }
+      const blob = await request(target.split('#')[0], undefined, undefined, true)
+      const url = URL.createObjectURL(blob)
+      urls.push(url)
+      if (target.endsWith('#audio')) {
+        const audio = new Audio(url)
+        audio.controls = true
+        element.replaceWith(audio)
+      } else if (element.tagName === 'IMG') element.src = url
+    }
+    article.append(template.content)
+    $('#submit').hidden = !can('submit') || row.stage !== 'draft'
+    $('#return').hidden = !can('return') || row.stage !== 'review'
+    $('#publish').hidden = !can('publish') || row.stage === 'published' ||
+      (!can('publish_draft') && row.stage !== 'review')
+    $('#publish').textContent = row.live_id ? 'Publish changes' : 'Publish'
+    show('preview')
+  })
+  $('#revise').onclick = () => show('draft')
+  for (const [action, message] of Object.entries({
+    submit:'Sent for review.', publish:'Published. Your post is live.',
+    return:'Returned to editor.', unpublish:'Unpublished. Draft kept.'
+  })) {
+    $('#' + action).onclick = () => perform(async () => {
+      if (action === 'unpublish' && !confirm('Remove the public post and keep the saved draft?')) return
+      await change(action)
+      await refresh(message)
+    })
+  }
+</script>

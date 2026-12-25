@@ -1,0 +1,21 @@
+Heyon Programming Language
+Copyright 2026–2027 JayTeeSF / The Heyon Project Authors
+
+This product includes software developed by The Heyon Project Authors
+(https://www.heyon.dev).
+
+License summary:
+- Runtime, public standard library, Waypost framework, official packages,
+  examples, templates, learning portal, and language conformance specs:
+  Apache License, Version 2.0 (see LICENSES/Apache-2.0.txt).
+- Prebuilt compiler and toolchain binaries (0.1.x preview):
+  Heyon Binary SDK Preview License (https://www.heyon.dev/licenses/#sdk-preview);
+  free for personal and commercial use, zero restrictions on compiled outputs,
+  with planned transition of compiler source to Mozilla Public License,
+  Version 2.0 (MPL-2.0) upon v0.2 / ABI stabilization.
+- Documentation prose and policy documents:
+  Creative Commons Attribution 4.0 International (see LICENSES/CC-BY-4.0.txt);
+  code examples embedded in documentation are additionally usable under
+  Apache-2.0.
+- Trademarks and official release authority:
+  See TRADEMARKS.md (covers Heyon and Waypost).

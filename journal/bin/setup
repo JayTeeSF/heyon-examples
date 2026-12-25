@@ -1,0 +1,40 @@
+#!/usr/bin/env sh
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+HEYON="${HEYON:-$(command -v heyon 2>/dev/null || true)}"
+if [ -z "$HEYON" ] && [ -x "$HOME/.heyon/bin/heyon" ]; then
+  HEYON="$HOME/.heyon/bin/heyon"
+fi
+[ -n "$HEYON" ] && [ -x "$HEYON" ] || { echo "bin/setup: missing Heyon toolchain" >&2; exit 2; }
+SKIP_ENSURE=0
+for arg in "$@"; do
+  if [ "$arg" = "--skip-ensure" ]; then SKIP_ENSURE=1; fi
+done
+if [ "$SKIP_ENSURE" -eq 0 ]; then
+  if [ -f "$ROOT/hey.lock.json" ]; then
+    "$HEYON" package ensure --project "$ROOT" --locked
+  else
+    "$HEYON" package ensure --project "$ROOT" --update-lock
+  fi
+fi
+case "$(uname -s)" in
+  Darwin) os_tag="darwin" ;;
+  Linux)  os_tag="linux" ;;
+  *)      echo "bin/setup: unsupported OS $(uname -s)" >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  arm64|aarch64) arch_tag="arm64" ;;
+  x86_64|amd64)  arch_tag="x64" ;;
+  *)             arch_tag="$(uname -m)" ;;
+esac
+target="${os_tag}-${arch_tag}"
+out="$ROOT/.native-build/$target"
+for package in hey_sqlite3; do
+  set -- "$ROOT/.hey/packages/$package"/*/bin/build-native
+  if [ "$#" -ne 1 ] || [ ! -x "$1" ]; then
+    echo "bin/setup: expected one installed build script for $package" >&2
+    exit 1
+  fi
+  HEYON="$HEYON" "$1" --out "$out"
+  echo "bin/setup: native $package ready at $out"
+done

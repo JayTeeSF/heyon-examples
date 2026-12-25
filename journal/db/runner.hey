@@ -1,0 +1,80 @@
+import 'stdlib:Cli'
+import 'stdlib:Result'
+import 'pkg:hey_waypost/app'
+import 'pkg:hey_waypost/database'
+import '../config/app.hey'
+import '../config/routes.hey'
+import './migrations/index.hey'
+import './seeds.hey'
+
+private fn runner_exec_mig(cmd, conn, migs, args)
+  if cmd == 'migrate'
+    let res = WaypostDb.migrate(conn, migs)
+    if res.ok == false
+      return res
+    end
+    says 'migrated: applied=' + len(res.value.applied) + ' current=' + res.value.current_version
+    return Result.ok(true)
+  end
+  if cmd == 'rollback'
+    let steps = Cli.flag_int(args, 'steps', 1)
+    let res = WaypostDb.rollback(conn, migs, steps)
+    if res.ok == false
+      return res
+    end
+    says 'rolled_back: ' + join(res.value.rolled_back, ',')
+    return Result.ok(true)
+  end
+  return Result.error_with('unknown_cmd', 'unknown runner command: ' + cmd)
+end
+
+private fn runner_exec_other(cmd, conn, migs)
+  if cmd == 'status'
+    let res = WaypostDb.status(conn, migs)
+    if res.ok == false
+      return res
+    end
+    for m in res.value.migrations
+      says m.state + ' ' + m.version + ' ' + m.name
+    end
+    return Result.ok(true)
+  end
+  if cmd == 'seed'
+    let res = WaypostDb.seed(conn, AppSeeds.run)
+    if res.ok == false
+      return res
+    end
+    says 'seeded: ' + res.value.value
+    return Result.ok(true)
+  end
+  return Result.error_with('unknown_cmd', 'unknown runner command: ' + cmd)
+end
+
+private fn run_db_cmd(cmd, args)
+  let opened = AppConfig.open_writer()
+  if opened.ok == false
+    fail Result.message(opened)
+  end
+  let conn = opened.value
+  let migs = AppMigrations.all()
+  let res = runner_exec_other(cmd, conn, migs)
+  if cmd == 'migrate' or cmd == 'rollback'
+    set res = runner_exec_mig(cmd, conn, migs, args)
+  end
+  let closed = WaypostDb.close(conn)
+  if res.ok == false
+    fail Result.message(res)
+  end
+  return true
+end
+
+program
+  let args = Cli.args()
+  let cmd = Cli.command(args, 'status')
+  if cmd == 'routes'
+    let app = WaypostApp.app({name: AppConfig.app_name(), routes: AppRoutes.build()})
+    says WaypostApp.routes_table(app)
+  else
+    let ok = run_db_cmd(cmd, args)
+  end
+end

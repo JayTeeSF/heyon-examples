@@ -1,0 +1,51 @@
+import 'stdlib:Env'
+import 'stdlib:Text'
+import 'pkg:hey_waypost/database'
+
+module AppConfig
+  exposes app_name, environment, host, port, db_adapter, db_path, database_config, open_writer, open_worker, close_worker
+
+  fn app_name()
+    return 'journal'
+  end
+
+  fn environment()
+    return Env.default('HEY_ENV', 'development')
+  end
+
+  fn host()
+    return Env.default('HEY_HOST', '127.0.0.1')
+  end
+
+  fn port()
+    let raw = Text.trim(Env.default('HEY_PORT', '3000'))
+    if len(raw) > 0 and Text.int_token?(raw)
+      return to_i(raw)
+    end
+    return 3000
+  end
+
+  fn db_adapter()
+    return 'sqlite'
+  end
+
+  fn db_path()
+    return Env.default('DATABASE_PATH', 'tmp/journal.sqlite3')
+  end
+
+  fn database_config()
+    return {adapter: AppConfig.db_adapter(), path: AppConfig.db_path(), auto_migrate: true, writer_mode: Env.default('HEY_WRITER_MODE', 'actor')}
+  end
+
+  fn open_writer()
+    return WaypostDb.open_writer(AppConfig.database_config())
+  end
+
+  fn open_worker()
+    return WaypostDb.open_reader(AppConfig.database_config())
+  end
+
+  fn close_worker(worker)
+    return WaypostDb.close_reader(worker)
+  end
+end

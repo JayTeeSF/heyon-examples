@@ -1,0 +1,6 @@
+build/
+tmp/
+.hey/
+.jyt/
+.native-build/
+*.sqlite3*

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> · Heyon</title>
+  <style>
+    * { box-sizing: border-box }
+    body { max-width: 45rem; margin: auto; padding: 0 1.5rem;
+      background: #fff8e9; color: #231531; font: 22px/1.4 Georgia }
+    nav { display: flex; align-items: center; gap: 1.5rem;
+      padding: 1.6rem 0 1rem; border-bottom: 2px solid;
+      font: 650 17px system-ui }
+    nav strong { margin-right: auto; font: italic 900 25px system-ui;
+      letter-spacing: -.06em }
+    nav strong::before { content: "✳ "; color: #df4c30 }
+    a { color: #076358; text-underline-offset: .16em }
+    a:hover { color: #a32f22 }
+    .label { margin: 2.25rem 0 1rem; color: #aa381f;
+      font: bold 14px monospace; letter-spacing: .1em;
+      text-transform: uppercase }
+    h1 { font: bold clamp(2.4rem, 6vw, 3.7rem)/1 Georgia;
+      letter-spacing: -.055em; margin: 0 0 1.3rem }
+    h2 { font: bold 1.35rem system-ui; margin: 1.5rem 0 .2rem }
+    p { margin: .25rem 0 1rem }
+    article { padding-bottom: 1rem }
+    article + article { border-top: 1px solid; padding-top: 2rem }
+    img { display: block; width: min(19rem, 100%); height: auto }
+    audio { display: block; width: min(25rem, 100%); height: 44px }
+    main { padding-bottom: 2rem }
+  </style>
+</head>
+<body>
+  <nav>
+    <strong>Heyon</strong>
+    <a href="/">News</a>
+    <a href="/about">Principles</a>
+  </nav>
+  <main><%= content %></main>
+</body>
+</html>

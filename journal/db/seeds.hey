@@ -1,0 +1,15 @@
+import 'stdlib:Result'
+import 'pkg:hey_record/dataset'
+
+module AppSeeds
+  exposes run
+
+  fn run(conn)
+    let sql = "INSERT OR IGNORE INTO app_metadata (key, value) VALUES ('seeded', 'true')"
+    let res = HeyRecord.execute(conn, sql)
+    if res.ok == false
+      return res
+    end
+    return Result.ok('seeded')
+  end
+end

@@ -1,0 +1,17 @@
+import 'pkg:hey_waypost/access'
+
+module PostPolicy
+  exposes access
+
+  fn access()
+    let keys = {editor: 'NEWS_EDITOR_TOKEN', publisher: 'NEWS_PUBLISHER_TOKEN', admin: 'NEWS_TOKEN'}
+    let writers = ['editor', 'admin']
+    let reviewers = ['publisher', 'admin']
+    return WaypostAccess.keys('x-editor-token', keys, {
+      read: ['editor', 'publisher', 'admin'],
+      save: writers, submit: writers, upload: writers,
+      publish: reviewers, 'return': reviewers, unpublish: reviewers,
+      publish_draft: ['admin'], publish_direct: ['admin']
+    })
+  end
+end

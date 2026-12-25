@@ -1,0 +1,25 @@
+import 'pkg:hey_record/migrations'
+import 'pkg:hey_record/schema'
+
+private fn mig_20261214214903_up(dialect)
+  return HeySchema.create_table(dialect, 'waypost_drafts', [
+    HeySchema.id_column('id')
+    , HeySchema.column('title', 'string', {null: false})
+    , HeySchema.column('source', 'text', {null: false})
+    , HeySchema.column('stage', 'string', {null: false})
+    , HeySchema.column('live_id', 'integer', {null: false})
+    , HeySchema.column('revision', 'integer', {null: false})
+  ], {if_not_exists: true})
+end
+
+private fn mig_20261214214903_down(dialect)
+  return HeySchema.drop_table(dialect, 'waypost_drafts', {if_exists: true})
+end
+
+module Migration20261214214903CreateWaypostDrafts
+  exposes definition
+
+  fn definition()
+    return HeyMigrations.define('20261214214903', 'create_waypost_drafts', {up_plan: mig_20261214214903_up, down_plan: mig_20261214214903_down})
+  end
+end

@@ -1,0 +1,28 @@
+import 'stdlib:Cli'
+import 'pkg:hey_waypost/main'
+import 'pkg:hey_web/server'
+import './config/app.hey'
+import './config/routes.hey'
+import './db/migrations/index.hey'
+
+program
+  let base_cfg = {
+    environment: AppConfig.environment(),
+    host: AppConfig.host(),
+    port: AppConfig.port(),
+    workers: 4,
+    max_connections: 1024,
+    read_timeout_ms: 5000,
+    backend: 'auto',
+    handler_workers: 4
+  }
+  let srv_cfg = HeyWebServer.options(Cli.args(), base_cfg)
+  let running = Waypost.run({
+    ...srv_cfg,
+    name: AppConfig.app_name(),
+    database: AppConfig.database_config(),
+    migrations: AppMigrations.all(),
+    auto_migrate: true,
+    routes: AppRoutes.build()
+  })
+end

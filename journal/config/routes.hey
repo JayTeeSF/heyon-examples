@@ -1,0 +1,23 @@
+import 'pkg:hey_waypost/router'
+import '../app/controllers/home_controller.hey'
+import '../app/controllers/editor_controller.hey'
+# [hey-waypost:imports]
+
+module AppRoutes
+  exposes build
+
+  fn build()
+    return WaypostRouter.draw([
+      WaypostRouter.get('/', HomeController.index),
+      WaypostRouter.get('/about', HomeController.about),
+      WaypostRouter.get('/editor', EditorController.form),
+      WaypostRouter.get('/editor/posts', EditorController.recent),
+      WaypostRouter.get('/editor/posts/:id', EditorController.open_draft),
+      WaypostRouter.post('/editor/posts', EditorController.change),
+      WaypostRouter.get('/media/:id', EditorController.media),
+      WaypostRouter.post('/posts', EditorController.publish),
+      WaypostRouter.post('/media', EditorController.upload)
+      # [hey-waypost:routes]
+    ])
+  end
+end
