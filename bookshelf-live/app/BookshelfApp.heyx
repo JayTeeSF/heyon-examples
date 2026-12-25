@@ -128,28 +128,27 @@ module BookshelfApp
 
   fn render_phone_card(book)
     return (
-      <Card key={book.id} on_press={{action: 'open_book', id: book.id}} test_id={'book-card-' + book.id}>
-        <Row>
-          <Title>{book.title}</Title>
-          <Spacer flex={1} />
+      <Card key={book.id} padding={14} gap={6} on_press={{action: 'open_book', id: book.id}} test_id={'book-card-' + book.id}>
+        <Row gap={8} align="center">
           <Badge tone="muted">{book.category}</Badge>
+          <Caption>{book.author}</Caption>
         </Row>
-        <Caption>{book.author}</Caption>
-        <Body lines={2}>{book.notes}</Body>
+        <Title size={18}>{book.title}</Title>
+        <Body size={14} lines={2}>{book.notes}</Body>
       </Card>
     )
   end
 
   fn render_tv_card(focused_id, book)
-    let tone = 'muted'
+    let cat_color = 'theme.muted'
     if '' + book.id == '' + focused_id
-      set tone = 'accent'
+      set cat_color = 'theme.accent'
     end
     return (
-      <Card key={book.id} padding={18} on_press={{action: 'focus_book', id: book.id}} test_id={'tv-card-' + book.id}>
-        <Badge tone={tone}>{book.category}</Badge>
-        <Title>{book.title}</Title>
-        <Caption>{book.author}</Caption>
+      <Card key={book.id} padding={22} gap={8} on_press={{action: 'focus_book', id: book.id}} test_id={'tv-card-' + book.id}>
+        <Caption size={22} color={cat_color}>{book.category}</Caption>
+        <Title size={26}>{book.title}</Title>
+        <Caption size={22}>{book.author}</Caption>
       </Card>
     )
   end
@@ -165,34 +164,35 @@ module BookshelfApp
       set qr_url = BookContract.item_view_url(state.cfg.origin, focused.id)
     end
     return (
-      <Screen padding={48} gap={20} test_id="tv-screen">
-        <Row gap={16}>
-          <Heading>Waypost Bookshelf Live</Heading>
+      <Screen padding={48} gap={22} test_id="tv-screen">
+        <Row gap={18} align="center">
+          <Heading size={42}>Waypost Bookshelf Live</Heading>
           <Spacer flex={1} />
-          <Badge tone="accent" test_id="tv-status">{state.status}</Badge>
-          <Button variant="secondary" on_press="refresh" test_id="btn-refresh">Refresh</Button>
+          <Caption size={24} color="theme.accent" test_id="tv-status">{state.status}</Caption>
+          <Button variant="secondary" size={22} on_press="refresh" test_id="btn-refresh">Refresh</Button>
         </Row>
         <ChipBar test_id="tv-chip-bar">
-          <Chips items={BookContract.categories()} selected={state.filter} on_select="set_filter" test_id="category-chips" />
+          <Chips items={BookContract.categories()} selected={state.filter} on_select="set_filter" size={24} gap={14} test_id="category-chips" />
         </ChipBar>
         <When test={focused != nil}>
           <Row gap={28} align="flex_start">
-            <Card padding={24} flex={1} test_id="tv-spotlight">
-              <Badge tone="accent">{focused.category}</Badge>
-              <Heading test_id="tv-focused-title">{focused.title}</Heading>
-              <Title>{focused.author}</Title>
-              <Body>{focused.notes}</Body>
-              <Row gap={12}>
-                <Button variant="secondary" on_press="focus_prev" test_id="tv-focus-prev">Prev Book</Button>
-                <Button variant="primary" on_press="focus_next" test_id="tv-focus-next">Next Book</Button>
+            <Card padding={28} gap={12} flex={1} test_id="tv-spotlight">
+              <Caption size={22} color="theme.accent">{focused.category}</Caption>
+              <Heading size={36} test_id="tv-focused-title">{focused.title}</Heading>
+              <Title size={26} color="theme.muted">{focused.author}</Title>
+              <Body size={24}>{focused.notes}</Body>
+              <Row gap={16}>
+                <Button variant="secondary" size={22} on_press="focus_prev" test_id="tv-focus-prev">Prev Book</Button>
+                <Button variant="primary" size={22} on_press="focus_next" test_id="tv-focus-next">Next Book</Button>
               </Row>
             </Card>
-            <Card padding={18} test_id="tv-qr-card">
-              <QRCode data={qr_url} caption="Scan to open on phone" size={200} test_id="tv-qr-code" />
+            <Card padding={22} gap={12} test_id="tv-qr-card">
+              <QRCode data={qr_url} size={220} test_id="tv-qr-code" />
+              <Caption size={22} align="center">Scan on phone</Caption>
             </Card>
           </Row>
         </When>
-        <Shelf title="Catalog Shelf" gap={20} test_id="tv-book-shelf">
+        <Shelf title="Catalog Shelf" gap={22} test_id="tv-book-shelf">
           {shown.map(bind(BookshelfApp.render_tv_card, focused_id))}
         </Shelf>
       </Screen>
@@ -241,15 +241,15 @@ module BookshelfApp
       )
     end
     return (
-      <Screen test_id="phone-screen">
-        <Row>
-          <Heading>Bookshelf</Heading>
+      <Screen padding={16} gap={10} test_id="phone-screen">
+        <Row gap={8} align="center">
+          <Heading size={26}>Bookshelf</Heading>
           <Spacer flex={1} />
-          <Caption test_id="feed-status">{state.status}</Caption>
-          <Button variant="secondary" on_press="refresh" test_id="btn-refresh">Refresh</Button>
-          <Button variant="primary" on_press="open_add" test_id="btn-add">+ Add</Button>
+          <Button variant="secondary" compact={true} on_press="refresh" test_id="btn-refresh">Refresh</Button>
+          <Button variant="primary" compact={true} on_press="open_add" test_id="btn-add">+ Add</Button>
         </Row>
-        <Chips items={BookContract.categories()} selected={state.filter} on_select="set_filter" test_id="category-chips" />
+        <Caption test_id="feed-status">{state.status}</Caption>
+        <Chips items={BookContract.categories()} selected={state.filter} on_select="set_filter" compact={true} gap={6} test_id="category-chips" />
         <Scroll gap={10} test_id="book-list">
           {shown.map(BookshelfApp.render_phone_card)}
         </Scroll>
