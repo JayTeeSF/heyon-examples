@@ -1,0 +1,278 @@
+# Waypost Bookshelf Live — shared cross-platform .heyx UI for iOS, Android, Apple TV, Google TV, and macOS.
+import 'pkg:hey_native/ui'
+import 'pkg:hey_native/app'
+import 'pkg:hey_native/actions'
+import 'pkg:hey_waypost_native/client'
+import './book_contract.hey'
+import './platform_shell.hey'
+
+module BookshelfApp
+  exposes spec, init, update, render, shell, keybindings, render_phone_card, render_tv_card
+
+  fn init(env)
+    let cfg = PlatformShell.client_config(env)
+    let is_tv = PlatformShell.is_tv?(env)
+    let effects = []
+    let status = 'Offline preview'
+    if len(cfg.origin) > 0
+      set effects = [WaypostNativeClient.get(cfg, '/items', {tag: 'books_loaded'})]
+      set status = 'Syncing...'
+    end
+    return {
+      state: {
+        cfg: cfg, is_tv: is_tv,
+        route: 'browse', filter: 'All', items: BookContract.starter_books(),
+        selected: nil, focused_idx: 0, status: status,
+        add_title: '', add_author: '', add_category: 'Books', add_notes: '', form_error: ''
+      },
+      effects: effects
+    }
+  end
+
+  fn filtered_items(state)
+    return state.items.filter(bind(BookContract.matches_category?, state.filter))
+  end
+
+  fn update(state, msg)
+    let act = '' + msg.action
+    if act == 'route_select'
+      return {...state, route: '' + msg.route_id, selected: nil, form_error: ''}
+    elsif act == 'open_add'
+      return {...state, route: 'add', selected: nil, form_error: ''}
+    elsif act == 'nav_pop'
+      return {...state, route: 'browse', selected: nil, form_error: ''}
+    elsif act == 'set_filter'
+      return {...state, filter: '' + msg.value, focused_idx: 0, selected: nil}
+    elsif act == 'focus_next'
+      let n = len(BookshelfApp.filtered_items(state))
+      return {...state, focused_idx: PlatformShell.clamp_index(state.focused_idx + 1, n)}
+    elsif act == 'focus_prev'
+      let n = len(BookshelfApp.filtered_items(state))
+      return {...state, focused_idx: PlatformShell.clamp_index(state.focused_idx - 1, n)}
+    elsif act == 'focus_book'
+      let shown = BookshelfApp.filtered_items(state)
+      return {...state, focused_idx: BookContract.index_by_id(shown, msg.id)}
+    elsif act == 'open_book'
+      let book = BookContract.find_by_id(state.items, msg.id)
+      if book != nil and len(state.cfg.origin) > 0
+        return {state: {...state, selected: book}, effects: [WaypostNativeClient.get(state.cfg, '/items/' + book.id, {tag: 'book_detail_loaded'})]}
+      end
+      return {...state, selected: book}
+    elsif act == 'book_detail_loaded'
+      let parsed = WaypostNativeClient.decode_response(msg, BookContract.parse_item_response)
+      if parsed.ok
+        return {...state, selected: parsed.value}
+      end
+      return state
+    elsif (act == 'refresh' or act == 'poll_tick') and len(state.cfg.origin) > 0
+      return {state: {...state, status: 'Refreshing...'}, effects: [WaypostNativeClient.get(state.cfg, '/items', {tag: 'books_loaded'})]}
+    elsif act == 'books_loaded'
+      let parsed = WaypostNativeClient.decode_response(msg, BookContract.parse_list_response)
+      if parsed.ok
+        let next_s = {...state, items: parsed.value, status: 'Live · ' + len(parsed.value) + ' books'}
+        if state.is_tv and len(state.cfg.origin) > 0
+          return {state: next_s, effects: [WaypostNativeClient.poll_effect(4000, 'poll_tick')]}
+        end
+        return next_s
+      end
+      return {...state, status: 'Cached catalog'}
+    elsif act == 'add_title'
+      return {...state, add_title: '' + msg.text, form_error: ''}
+    elsif act == 'add_author'
+      return {...state, add_author: '' + msg.text, form_error: ''}
+    elsif act == 'add_category'
+      return {...state, add_category: '' + msg.value}
+    elsif act == 'add_notes'
+      return {...state, add_notes: '' + msg.text}
+    elsif act == 'save_book'
+      let check = BookContract.validate_create({title: state.add_title, author: state.add_author, category: state.add_category, notes: state.add_notes})
+      if !check.ok
+        return {...state, form_error: check.error}
+      end
+      if len(state.cfg.origin) > 0
+        return {state: {...state, status: 'Saving...', form_error: ''}, effects: [WaypostNativeClient.post(state.cfg, '/items', check.value, {tag: 'book_created'})]}
+      end
+      let local_item = {...check.value, id: '' + (len(state.items) + 1)}
+      return {...state, items: [local_item, ...state.items], route: 'browse', add_title: '', add_author: '', add_notes: '', form_error: '', status: 'Added: ' + local_item.title}
+    elsif act == 'book_created'
+      let parsed = WaypostNativeClient.decode_response(msg, BookContract.parse_item_response)
+      if parsed.ok
+        return {...state, items: [parsed.value, ...state.items], route: 'browse', filter: 'All', focused_idx: 0, add_title: '', add_author: '', add_notes: '', form_error: '', status: 'Added: ' + parsed.value.title}
+      end
+      return {...state, form_error: 'Could not save book to server.', status: 'Save failed'}
+    elsif act == 'open_link'
+      return {state: {...state, status: 'Opening book page...'}, effects: [Effect.open_url('' + msg.url, tag: 'link_opened')]}
+    end
+    return state
+  end
+
+  fn shell(state)
+    let crumbs = [{title: 'Bookshelf', depth: 0}]
+    if state.selected != nil
+      set crumbs = [{title: 'Bookshelf', depth: 0}, {title: state.selected.title, depth: 1}]
+    end
+    return {
+      active_route: state.route,
+      sections: [{id: 'browse', title: 'Bookshelf', icon: 'book', items: []}, {id: 'add', title: 'Add Book', icon: 'plus', items: []}],
+      breadcrumbs: crumbs
+    }
+  end
+
+  fn keybindings()
+    return [
+      HeyNativeActions.binding('ArrowRight', {action: 'focus_next'}),
+      HeyNativeActions.binding('ArrowLeft', {action: 'focus_prev'}),
+      HeyNativeActions.binding('Escape', {action: 'nav_pop'})
+    ]
+  end
+
+  fn render_phone_card(book)
+    return (
+      <Card key={book.id} on_press={{action: 'open_book', id: book.id}} test_id={'book-card-' + book.id}>
+        <Row>
+          <Title>{book.title}</Title>
+          <Spacer flex={1} />
+          <Badge tone="muted">{book.category}</Badge>
+        </Row>
+        <Caption>{book.author}</Caption>
+        <Body lines={2}>{book.notes}</Body>
+      </Card>
+    )
+  end
+
+  fn render_tv_card(focused_id, book)
+    let tone = 'muted'
+    if '' + book.id == '' + focused_id
+      set tone = 'accent'
+    end
+    return (
+      <Card key={book.id} padding={18} on_press={{action: 'focus_book', id: book.id}} test_id={'tv-card-' + book.id}>
+        <Badge tone={tone}>{book.category}</Badge>
+        <Title>{book.title}</Title>
+        <Caption>{book.author}</Caption>
+      </Card>
+    )
+  end
+
+  fn render_tv(state, shown)
+    let idx = PlatformShell.clamp_index(state.focused_idx, len(shown))
+    let focused = nil
+    let focused_id = ''
+    let qr_url = BookContract.item_view_url(state.cfg.origin, '1')
+    if len(shown) > 0
+      set focused = shown[idx]
+      set focused_id = focused.id
+      set qr_url = BookContract.item_view_url(state.cfg.origin, focused.id)
+    end
+    return (
+      <Screen padding={48} gap={20} test_id="tv-screen">
+        <Row gap={16}>
+          <Heading>Waypost Bookshelf Live</Heading>
+          <Spacer flex={1} />
+          <Badge tone="accent" test_id="tv-status">{state.status}</Badge>
+          <Button variant="secondary" on_press="refresh" test_id="btn-refresh">Refresh</Button>
+        </Row>
+        <ChipBar test_id="tv-chip-bar">
+          <Chips items={BookContract.categories()} selected={state.filter} on_select="set_filter" test_id="category-chips" />
+        </ChipBar>
+        <When test={focused != nil}>
+          <Row gap={28} align="flex_start">
+            <Card padding={24} flex={1} test_id="tv-spotlight">
+              <Badge tone="accent">{focused.category}</Badge>
+              <Heading test_id="tv-focused-title">{focused.title}</Heading>
+              <Title>{focused.author}</Title>
+              <Body>{focused.notes}</Body>
+              <Row gap={12}>
+                <Button variant="secondary" on_press="focus_prev" test_id="tv-focus-prev">Prev Book</Button>
+                <Button variant="primary" on_press="focus_next" test_id="tv-focus-next">Next Book</Button>
+              </Row>
+            </Card>
+            <Card padding={18} test_id="tv-qr-card">
+              <QRCode data={qr_url} caption="Scan to open on phone" size={200} test_id="tv-qr-code" />
+            </Card>
+          </Row>
+        </When>
+        <Shelf title="Catalog Shelf" gap={20} test_id="tv-book-shelf">
+          {shown.map(bind(BookshelfApp.render_tv_card, focused_id))}
+        </Shelf>
+      </Screen>
+    )
+  end
+
+  fn render(state)
+    let shown = BookshelfApp.filtered_items(state)
+    if state.is_tv
+      return BookshelfApp.render_tv(state, shown)
+    end
+    if state.selected != nil
+      let b = state.selected
+      let url = BookContract.item_view_url(state.cfg.origin, b.id)
+      return (
+        <Screen test_id="detail-screen">
+          <Row>
+            <Button variant="ghost" on_press="nav_pop" test_id="btn-back">Back</Button>
+            <Spacer flex={1} />
+            <Badge>{b.category}</Badge>
+          </Row>
+          <Heading test_id="detail-title">{b.title}</Heading>
+          <Title>{b.author}</Title>
+          <Body>{b.notes}</Body>
+          <Caption test_id="detail-url">{url}</Caption>
+          <Button variant="primary" on_press={{action: 'open_link', url: url}} test_id="btn-open-link">Open Book Page</Button>
+        </Screen>
+      )
+    end
+    if state.route == 'add'
+      return (
+        <Screen test_id="add-screen">
+          <Heading>Add Book</Heading>
+          <When test={len(state.form_error) > 0}>
+            <Caption test_id="form-error">{state.form_error}</Caption>
+          </When>
+          <Input value={state.add_title} placeholder="Book title" on_change="add_title" test_id="input-title" />
+          <Input value={state.add_author} placeholder="Author" on_change="add_author" test_id="input-author" />
+          <Chips items={BookContract.form_categories()} selected={state.add_category} on_select="add_category" test_id="add-category" />
+          <Input value={state.add_notes} placeholder="Why it belongs on the shelf" on_change="add_notes" test_id="input-notes" />
+          <Row gap={10}>
+            <Button variant="primary" on_press="save_book" test_id="btn-save">Save Book</Button>
+            <Button variant="ghost" on_press="nav_pop" test_id="btn-cancel">Cancel</Button>
+          </Row>
+        </Screen>
+      )
+    end
+    return (
+      <Screen test_id="phone-screen">
+        <Row>
+          <Heading>Bookshelf</Heading>
+          <Spacer flex={1} />
+          <Caption test_id="feed-status">{state.status}</Caption>
+          <Button variant="secondary" on_press="refresh" test_id="btn-refresh">Refresh</Button>
+          <Button variant="primary" on_press="open_add" test_id="btn-add">+ Add</Button>
+        </Row>
+        <Chips items={BookContract.categories()} selected={state.filter} on_select="set_filter" test_id="category-chips" />
+        <Scroll gap={10} test_id="book-list">
+          {shown.map(BookshelfApp.render_phone_card)}
+        </Scroll>
+      </Screen>
+    )
+  end
+
+  fn spec()
+    return {
+      title: 'Waypost Bookshelf Live',
+      init: BookshelfApp.init,
+      update: BookshelfApp.update,
+      render: BookshelfApp.render,
+      shell: BookshelfApp.shell,
+      keybindings: BookshelfApp.keybindings()
+    }
+  end
+end
+
+fn hey_app_init(env_json)
+  return HeyNativeApp.init(BookshelfApp.spec(), env_json)
+end
+
+fn hey_app_step(state_json, event_json)
+  return HeyNativeApp.step(BookshelfApp.spec(), state_json, event_json)
+end

@@ -1,0 +1,96 @@
+#!/usr/bin/env sh
+# Build, run, or doctor native targets via official hey_<platform> adapters.
+# Usage:
+#   ./bin/build-target <ios|tvos|android|android-tv|macos> <doctor|build|run> [--origin URL] [--release] [extra adapter args...]
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+if [ "$#" -lt 2 ]; then
+  echo "Usage: $0 <ios|tvos|android|android-tv|macos> <doctor|build|run> [--origin URL] [adapter options...]" >&2
+  exit 2
+fi
+
+TARGET="$1"
+ACTION="$2"
+shift 2
+
+PKG=""
+APP_ID="dev.heyon.bookshelf.live"
+APP_NAME="BookshelfLive"
+DEFAULT_ORIGIN="http://127.0.0.1:8080"
+
+case "$TARGET" in
+  ios)
+    PKG="hey_ios"
+    APP_ID="dev.heyon.bookshelf.ios"
+    APP_NAME="BookshelfLive"
+    ;;
+  tvos)
+    PKG="hey_ios_tv"
+    APP_ID="dev.heyon.bookshelf.tvos"
+    APP_NAME="BookshelfLiveTV"
+    ;;
+  android)
+    PKG="hey_android"
+    APP_ID="dev.heyon.bookshelf.android"
+    APP_NAME="Bookshelf Live"
+    DEFAULT_ORIGIN="http://10.0.2.2:8080"
+    ;;
+  android-tv|googletv)
+    PKG="hey_android_tv"
+    APP_ID="dev.heyon.bookshelf.googletv"
+    APP_NAME="Bookshelf Live TV"
+    DEFAULT_ORIGIN="http://10.0.2.2:8080"
+    ;;
+  macos|mac)
+    PKG="hey_mac"
+    APP_ID="dev.heyon.bookshelf.macos"
+    APP_NAME="BookshelfLive"
+    ;;
+  *)
+    echo "Unknown target: $TARGET (expected ios|tvos|android|android-tv|macos)" >&2
+    exit 2
+    ;;
+esac
+
+ADAPTER=""
+for cand in "$ROOT"/.hey/packages/"$PKG"/*/tools/hey-native-adapter.sh; do
+  if [ -f "$cand" ]; then ADAPTER="$cand"; break; fi
+done
+if [ -z "$ADAPTER" ]; then
+  echo "bookshelf_live: $PKG adapter not installed; run: heyon package ensure --project . --locked" >&2
+  exit 1
+fi
+
+if [ "$ACTION" = "doctor" ]; then
+  cd "$ROOT"
+  exec sh "$ADAPTER" doctor
+fi
+
+HAS_ORIGIN=0
+for arg in "$@"; do
+  if [ "$arg" = "--origin" ]; then HAS_ORIGIN=1; fi
+done
+
+OUT_DIR="$ROOT/dist/$TARGET"
+mkdir -p "$OUT_DIR"
+cd "$ROOT"
+
+if [ "$HAS_ORIGIN" = "1" ]; then
+  exec sh "$ADAPTER" "$ACTION" \
+    --dir "$ROOT/app" \
+    --entry "BookshelfApp.heyx" \
+    --app-id "$APP_ID" \
+    --name "$APP_NAME" \
+    --out "$OUT_DIR" \
+    "$@"
+else
+  exec sh "$ADAPTER" "$ACTION" \
+    --dir "$ROOT/app" \
+    --entry "BookshelfApp.heyx" \
+    --app-id "$APP_ID" \
+    --name "$APP_NAME" \
+    --out "$OUT_DIR" \
+    --origin "$DEFAULT_ORIGIN" \
+    "$@"
+fi

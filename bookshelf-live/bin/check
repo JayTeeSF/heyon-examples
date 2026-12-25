@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# Full verification for Waypost Bookshelf Live:
+#   1. Locked package integrity check
+#   2. HeyX transpilation + strict HeyX lint
+#   3. Headless UI/navigation/focus/QRCode spec (phone + TV)
+#   4. Live 5-route Bookstore API + POST /items cross-screen sync spec
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+HEYON="${HEYON:-$(command -v heyon 2>/dev/null || echo "$HOME/.heyon/bin/heyon")}"
+
+cd "$ROOT"
+echo "==> 1. Verifying locked packages"
+"$HEYON" package verify --project .
+
+echo "==> 2. Transpiling BookshelfApp.heyx & running strict HeyX lint"
+"$ROOT/bin/transpile"
+LINT_CLI=""
+for cand in "$ROOT"/.hey/packages/hey_native/*/tools/hey_native_cli.hey; do
+  if [ -f "$cand" ]; then LINT_CLI="$cand"; break; fi
+done
+"$HEYON" "$LINT_CLI" lint --dir app --strict
+
+echo "==> 3. Running UI, navigation, focus & QRCode spec"
+"$HEYON" test specs/bookshelf_ui_spec.hey
+
+echo "==> 4. Running live 5-route Bookstore API & POST /items sync spec"
+"$HEYON" test specs/bookstore_live_sync_spec.hey
+
+echo "ALL CHECKS PASSED"

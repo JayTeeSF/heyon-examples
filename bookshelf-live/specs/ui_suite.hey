@@ -1,0 +1,220 @@
+# Headless UI, navigation, category filter, TV focus, and QRCode test harness for BookshelfApp.
+import 'stdlib:Json'
+import 'stdlib:Text'
+import 'pkg:hey_native/app'
+import 'pkg:hey_tv/television'
+import '../build/app/BookshelfApp.hey'
+import '../app/platform_shell.hey'
+
+private fn assert_true(label, cond)
+  if !cond
+    fail 'ASSERT FAILED: ' + label
+  end
+end
+
+private fn assert_eq(label, actual, expected)
+  if actual != expected
+    fail 'ASSERT FAILED: ' + label + ' (expected=' + expected + ', actual=' + actual + ')'
+  end
+end
+
+private fn find_node_by_test_id(node, tid)
+  if node == nil or type(node) != 'object'
+    return nil
+  end
+  if has?(node, 'props') and type(node.props) == 'object' and has?(node.props, 'test_id') and node.props.test_id != nil
+    if '' + node.props.test_id == '' + tid
+      return node
+    end
+  end
+  if has?(node, 'children') and type(node.children) == 'array'
+    let i = 0
+    while i < len(node.children)
+      let hit = find_node_by_test_id(node.children[i], tid)
+      if hit != nil
+        return hit
+      end
+      set i = i + 1
+    end
+  end
+  return nil
+end
+
+private fn count_cards_with_prefix(node, prefix)
+  if node == nil or type(node) != 'object'
+    return 0
+  end
+  let total = 0
+  if has?(node, 'props') and type(node.props) == 'object' and has?(node.props, 'test_id') and node.props.test_id != nil
+    if Text.starts_with?('' + node.props.test_id, prefix)
+      set total = total + 1
+    end
+  end
+  if has?(node, 'children') and type(node.children) == 'array'
+    let i = 0
+    while i < len(node.children)
+      set total = total + count_cards_with_prefix(node.children[i], prefix)
+      set i = i + 1
+    end
+  end
+  return total
+end
+
+private fn collect_test_ids(node, acc)
+  if node == nil or type(node) != 'object'
+    return acc
+  end
+  let out = acc
+  if has?(node, 'props') and type(node.props) == 'object' and has?(node.props, 'test_id') and node.props.test_id != nil
+    set out = [...out, '' + node.props.test_id]
+  end
+  if has?(node, 'children') and type(node.children) == 'array'
+    let i = 0
+    while i < len(node.children)
+      set out = collect_test_ids(node.children[i], out)
+      set i = i + 1
+    end
+  end
+  return out
+end
+
+private fn assert_unique_test_ids(label, session)
+  let ids = collect_test_ids(session.last.state.instance.root, [])
+  let i = 0
+  while i < len(ids)
+    let j = i + 1
+    while j < len(ids)
+      if ids[i] == ids[j]
+        fail 'DUPLICATE test_id in ' + label + ': ' + ids[i]
+      end
+      set j = j + 1
+    end
+    set i = i + 1
+  end
+end
+
+program
+  # 1. Phone layout (iOS) — startup GET /items, category filtering, detail view, Add Book POST /items
+  let ios = HeyNativeApp.test_start(BookshelfApp.spec(), {
+    platform: 'ios', width: 390, height: 844, origin: 'http://127.0.0.1:8080'
+  })
+  assert_true('ios uses phone screen', HeyNativeApp.test_find_by_test_id(ios, 'phone-screen') != nil)
+  assert_unique_test_ids('ios-initial', ios)
+  assert_eq('ios startup emits 1 Http effect', len(ios.last.effects), 1)
+  assert_eq('ios startup effect is Http GET /items', ios.last.effects[0].args.url, 'http://127.0.0.1:8080/items')
+  assert_eq('ios startup method is GET', ios.last.effects[0].args.method, 'GET')
+
+  # Deliver books_loaded response
+  let sample_books = [
+    {id: '1', title: 'Designing Data-Intensive Applications', author: 'Martin Kleppmann', category: 'Systems', notes: 'Storage and streams.'},
+    {id: '2', title: 'The Elements of Typographic Style', author: 'Robert Bringhurst', category: 'Design', notes: 'Typography craft.'},
+    {id: '3', title: 'Crafting Interpreters', author: 'Robert Nystrom', category: 'Systems', notes: 'Bytecode VMs.'},
+    {id: '4', title: 'A Pattern Language', author: 'Christopher Alexander', category: 'Books', notes: 'Living patterns.'}
+  ]
+  set ios = HeyNativeApp.test_module_result(ios, ios.last.effects[0].call_id, true, {
+    status: 200,
+    body: Json.encode({items: sample_books})
+  })
+  assert_eq('ios synced status', ios.last.state.app_state.status, 'Live · 4 books')
+  assert_eq('ios renders 4 book cards under All', count_cards_with_prefix(ios.last.state.instance.root, 'book-card-'), 4)
+
+  # Filter by Systems -> 2 cards; Design -> 1 card; Books -> 1 card; All -> 4 cards
+  set ios = HeyNativeApp.test_press(ios, 'category-chips-Systems')
+  assert_eq('ios filter Systems has 2 cards', count_cards_with_prefix(ios.last.state.instance.root, 'book-card-'), 2)
+  set ios = HeyNativeApp.test_press(ios, 'category-chips-Design')
+  assert_eq('ios filter Design has 1 card', count_cards_with_prefix(ios.last.state.instance.root, 'book-card-'), 1)
+  set ios = HeyNativeApp.test_press(ios, 'category-chips-Books')
+  assert_eq('ios filter Books has 1 card', count_cards_with_prefix(ios.last.state.instance.root, 'book-card-'), 1)
+  set ios = HeyNativeApp.test_press(ios, 'category-chips-All')
+  assert_eq('ios filter All restored 4 cards', count_cards_with_prefix(ios.last.state.instance.root, 'book-card-'), 4)
+
+  # Open Book Detail -> emits GET /items/2, OpenURL works, Back returns
+  set ios = HeyNativeApp.test_press(ios, 'book-card-2')
+  assert_true('ios shows detail screen', HeyNativeApp.test_find_by_test_id(ios, 'detail-screen') != nil)
+  assert_eq('ios detail fetches GET /items/2', ios.last.effects[0].args.url, 'http://127.0.0.1:8080/items/2')
+  set ios = HeyNativeApp.test_press(ios, 'btn-open-link')
+  assert_eq('ios open link emits OpenURL', ios.last.effects[0].module, 'OpenURL')
+  assert_eq('ios open link targets /items/2/view', ios.last.effects[0].args.url, 'http://127.0.0.1:8080/items/2/view')
+  set ios = HeyNativeApp.test_press(ios, 'btn-back')
+  assert_true('ios back returns to phone-screen', HeyNativeApp.test_find_by_test_id(ios, 'phone-screen') != nil)
+
+  # Instant Add Book form -> validation error -> valid POST /items -> prepends book
+  set ios = HeyNativeApp.test_press(ios, 'btn-add')
+  assert_true('ios opens add-screen', HeyNativeApp.test_find_by_test_id(ios, 'add-screen') != nil)
+  set ios = HeyNativeApp.test_press(ios, 'btn-save')
+  assert_true('ios shows validation error on empty title', HeyNativeApp.test_find_by_test_id(ios, 'form-error') != nil)
+  set ios = HeyNativeApp.test_type(ios, 'input-title', 'Systems Performance')
+  set ios = HeyNativeApp.test_type(ios, 'input-author', 'Brendan Gregg')
+  set ios = HeyNativeApp.test_press(ios, 'add-category-Systems')
+  set ios = HeyNativeApp.test_type(ios, 'input-notes', 'Observability and flame graphs.')
+  set ios = HeyNativeApp.test_press(ios, 'btn-save')
+  assert_eq('ios save emits POST', ios.last.effects[0].args.method, 'POST')
+  assert_eq('ios save targets /items', ios.last.effects[0].args.url, 'http://127.0.0.1:8080/items')
+  set ios = HeyNativeApp.test_module_result(ios, ios.last.effects[0].call_id, true, {
+    status: 201,
+    body: Json.encode({item: {id: '5', title: 'Systems Performance', author: 'Brendan Gregg', category: 'Systems', notes: 'Observability and flame graphs.'}})
+  })
+  assert_true('ios returned to phone-screen after save', HeyNativeApp.test_find_by_test_id(ios, 'phone-screen') != nil)
+  assert_eq('ios now renders 5 cards', count_cards_with_prefix(ios.last.state.instance.root, 'book-card-'), 5)
+
+  # 2. Android Phone auto-resolves 10.0.2.2:8080 via WaypostOrigin
+  let droid = HeyNativeApp.test_start(BookshelfApp.spec(), {platform: 'android', width: 412, height: 915})
+  assert_true('android phone uses phone-screen', HeyNativeApp.test_find_by_test_id(droid, 'phone-screen') != nil)
+  assert_eq('android phone auto-origin is 10.0.2.2:8080', droid.last.effects[0].args.url, 'http://10.0.2.2:8080/items')
+
+  # 3. 10-foot Apple TV (tvOS) layout — <Shelf>, focus movement, <QRCode> URL updates, poll timer
+  let tv = HeyNativeApp.test_start_gpu(BookshelfApp.spec(), {
+    platform: 'tvos', width: 1920, height: 1080, origin: 'http://127.0.0.1:8080'
+  })
+  assert_true('tvos renders tv-screen', HeyNativeApp.test_find_by_test_id(tv, 'tv-screen') != nil)
+  assert_unique_test_ids('tvos-initial', tv)
+  let shelf = find_node_by_test_id(tv.last.state.instance.root, 'tv-book-shelf')
+  assert_true('tvos has Shelf node', shelf != nil and shelf.type == 'Shelf')
+  let qr = find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code')
+  assert_true('tvos has QRCode node', qr != nil and qr.type == 'QRCode')
+  assert_eq('tvos initial QRCode points to item 1', qr.props.data, 'http://127.0.0.1:8080/items/1/view')
+
+  # Deliver live items -> schedules TV poll timer
+  set tv = HeyNativeApp.test_module_result(tv, tv.last.effects[0].call_id, true, {
+    status: 200,
+    body: Json.encode({items: sample_books})
+  })
+  assert_eq('tvos schedules live poll Timer effect', tv.last.effects[0].module, 'Timer')
+
+  # Siri Remote / D-pad keyboard ArrowRight moves focus to book #2 and updates QRCode
+  set tv = HeyNativeApp.test_key(tv, 'ArrowRight')
+  let qr2 = find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code')
+  assert_eq('tvos ArrowRight updates QRCode to item 2', qr2.props.data, 'http://127.0.0.1:8080/items/2/view')
+
+  # Button focus_next moves to book #3; ArrowLeft moves back to #2; clicking card #4 focuses #4
+  set tv = HeyNativeApp.test_press(tv, 'tv-focus-next')
+  assert_eq('tvos focus_next updates QRCode to item 3', find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code').props.data, 'http://127.0.0.1:8080/items/3/view')
+  set tv = HeyNativeApp.test_key(tv, 'ArrowLeft')
+  assert_eq('tvos ArrowLeft returns QRCode to item 2', find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code').props.data, 'http://127.0.0.1:8080/items/2/view')
+  set tv = HeyNativeApp.test_press(tv, 'tv-card-4')
+  assert_eq('tvos pressing card 4 updates QRCode to item 4', find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code').props.data, 'http://127.0.0.1:8080/items/4/view')
+
+  # Category filter on TV updates Shelf and resets QRCode to first matching book (Design -> item 2)
+  set tv = HeyNativeApp.test_press(tv, 'category-chips-Design')
+  assert_eq('tvos Design filter shows 1 card on shelf', count_cards_with_prefix(tv.last.state.instance.root, 'tv-card-'), 1)
+  assert_eq('tvos Design filter updates QRCode to item 2', find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code').props.data, 'http://127.0.0.1:8080/items/2/view')
+
+  # Validate hey_tv Television scene contract
+  let scene = PlatformShell.tv_scene(sample_books[0], 'http://127.0.0.1:8080')
+  let vscene = Television.validate_scene(scene)
+  assert_true('hey_tv scene contract valid', vscene.ok)
+
+  # 4. Google TV (android_tv & landscape Android TV 1280x720) renders 10-foot TV layout
+  let gtv = HeyNativeApp.test_start(BookshelfApp.spec(), {
+    platform: 'android_tv', width: 1920, height: 1080, origin: 'http://10.0.2.2:8080'
+  })
+  assert_true('google tv renders tv-screen', HeyNativeApp.test_find_by_test_id(gtv, 'tv-screen') != nil)
+  assert_eq('google tv QRCode uses 10.0.2.2 origin', find_node_by_test_id(gtv.last.state.instance.root, 'tv-qr-code').props.data, 'http://10.0.2.2:8080/items/1/view')
+
+  let droid_tv_auto = HeyNativeApp.test_start(BookshelfApp.spec(), {
+    platform: 'android', width: 1280, height: 720, origin: 'http://10.0.2.2:8080'
+  })
+  assert_true('android 1280x720 landscape auto-selects TV layout', HeyNativeApp.test_find_by_test_id(droid_tv_auto, 'tv-screen') != nil)
+
+  says 'PASS bookshelf_ui_spec: all checks passed'
+end

@@ -1,0 +1,173 @@
+# Pure shared Book DTO contract for Waypost Bookshelf Live.
+# Strict purity: imports only stdlib:Result and stdlib:Text (zero server/DB deps).
+import 'stdlib:Result'
+import 'stdlib:Text'
+
+private fn bc_str(obj, key, fallback)
+  if type(obj) == 'object' and has?(obj, key) and get(obj, key) != nil
+    return Text.trim('' + get(obj, key))
+  end
+  return fallback
+end
+
+module BookContract
+  exposes categories, form_categories, valid_category?, starter_books
+  exposes normalize_item, validate_create, parse_list_response, parse_item_response
+  exposes item_view_url, matches_category?, find_by_id, index_by_id
+
+  fn categories()
+    return ['All', 'Books', 'Design', 'Systems']
+  end
+
+  fn form_categories()
+    return ['Books', 'Design', 'Systems']
+  end
+
+  fn valid_category?(cat)
+    return cat == 'Books' or cat == 'Design' or cat == 'Systems'
+  end
+
+  fn starter_books()
+    return [
+      {
+        id: '1',
+        title: 'Designing Data-Intensive Applications',
+        author: 'Martin Kleppmann',
+        category: 'Systems',
+        notes: 'Clear mental models for storage engines, replication, and stream processing.'
+      },
+      {
+        id: '2',
+        title: 'The Elements of Typographic Style',
+        author: 'Robert Bringhurst',
+        category: 'Design',
+        notes: 'Timeless craft on rhythm, proportion, and hierarchy across print and screens.'
+      },
+      {
+        id: '3',
+        title: 'Crafting Interpreters',
+        author: 'Robert Nystrom',
+        category: 'Systems',
+        notes: 'End-to-end tour of parsers, bytecode VMs, and garbage collection.'
+      },
+      {
+        id: '4',
+        title: 'A Pattern Language',
+        author: 'Christopher Alexander',
+        category: 'Books',
+        notes: 'Human-scale design patterns that bridge towns, rooms, and software.'
+      }
+    ]
+  end
+
+  fn normalize_item(raw)
+    let id = bc_str(raw, 'id', '')
+    let title = bc_str(raw, 'title', '')
+    let author = bc_str(raw, 'author', 'Unknown Author')
+    let cat = bc_str(raw, 'category', 'Books')
+    if !BookContract.valid_category?(cat)
+      set cat = 'Books'
+    end
+    let notes = bc_str(raw, 'notes', '')
+    return {id: id, title: title, author: author, category: cat, notes: notes}
+  end
+
+  fn validate_create(raw)
+    if type(raw) != 'object'
+      return Result.error_with('validation_error', 'Book payload must be an object.')
+    end
+    let title = bc_str(raw, 'title', '')
+    if len(title) == 0 or len(title) > 120
+      return Result.error_with('validation_error', 'Title is required (1..120 characters).')
+    end
+    let author = bc_str(raw, 'author', '')
+    if len(author) == 0 or len(author) > 80
+      return Result.error_with('validation_error', 'Author is required (1..80 characters).')
+    end
+    let cat = bc_str(raw, 'category', 'Books')
+    if !BookContract.valid_category?(cat)
+      return Result.error_with('validation_error', 'Category must be Books, Design, or Systems.')
+    end
+    let notes = bc_str(raw, 'notes', '')
+    if len(notes) > 240
+      return Result.error_with('validation_error', 'Notes must be at most 240 characters.')
+    end
+    return Result.ok({title: title, author: author, category: cat, notes: notes})
+  end
+
+  fn parse_list_response(raw)
+    let arr = nil
+    if type(raw) == 'array'
+      set arr = raw
+    elsif type(raw) == 'object' and has?(raw, 'items') and type(raw.items) == 'array'
+      set arr = raw.items
+    end
+    if arr == nil
+      return Result.error_with('invalid_response', 'Expected JSON object with items array.')
+    end
+    let out = []
+    let i = 0
+    while i < len(arr)
+      let item = BookContract.normalize_item(arr[i])
+      if len(item.id) > 0 and len(item.title) > 0
+        set out = [...out, item]
+      end
+      set i = i + 1
+    end
+    return Result.ok(out)
+  end
+
+  fn parse_item_response(raw)
+    let src = raw
+    if type(raw) == 'object' and has?(raw, 'item') and type(raw.item) == 'object'
+      set src = raw.item
+    end
+    if type(src) != 'object'
+      return Result.error_with('invalid_response', 'Expected JSON book object.')
+    end
+    let item = BookContract.normalize_item(src)
+    if len(item.id) == 0 or len(item.title) == 0
+      return Result.error_with('invalid_response', 'Book response missing id or title.')
+    end
+    return Result.ok(item)
+  end
+
+  fn item_view_url(origin, id)
+    let base = Text.trim('' + origin)
+    if len(base) == 0
+      set base = 'https://bookshelf.heyon.dev'
+    end
+    while len(base) > 1 and Text.ends_with?(base, '/')
+      set base = slice(base, 0, len(base) - 1)
+    end
+    return base + '/items/' + id + '/view'
+  end
+
+  fn matches_category?(category, item)
+    return category == 'All' or item.category == category
+  end
+
+  fn find_by_id(items, target_id)
+    let want = '' + target_id
+    let i = 0
+    while i < len(items)
+      if '' + items[i].id == want
+        return items[i]
+      end
+      set i = i + 1
+    end
+    return nil
+  end
+
+  fn index_by_id(items, target_id)
+    let want = '' + target_id
+    let i = 0
+    while i < len(items)
+      if '' + items[i].id == want
+        return i
+      end
+      set i = i + 1
+    end
+    return 0
+  end
+end

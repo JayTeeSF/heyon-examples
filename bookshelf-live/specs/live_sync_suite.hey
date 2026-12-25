@@ -1,0 +1,139 @@
+# Live TCP 5-route Bookstore API + Phone -> Apple TV POST /items sync harness.
+import 'stdlib:Env'
+import 'stdlib:Http'
+import 'stdlib:Json'
+import 'stdlib:Text'
+import 'pkg:hey_native/app'
+import '../build/app/BookshelfApp.hey'
+
+private fn assert_true(label, cond)
+  if !cond
+    fail 'ASSERT FAILED: ' + label
+  end
+end
+
+private fn assert_eq(label, actual, expected)
+  if actual != expected
+    fail 'ASSERT FAILED: ' + label + ' (expected=' + expected + ', actual=' + actual + ')'
+  end
+end
+
+private fn find_node_by_test_id(node, tid)
+  if node == nil or type(node) != 'object'
+    return nil
+  end
+  if has?(node, 'props') and type(node.props) == 'object' and has?(node.props, 'test_id') and node.props.test_id != nil
+    if '' + node.props.test_id == '' + tid
+      return node
+    end
+  end
+  if has?(node, 'children') and type(node.children) == 'array'
+    let i = 0
+    while i < len(node.children)
+      let hit = find_node_by_test_id(node.children[i], tid)
+      if hit != nil
+        return hit
+      end
+      set i = i + 1
+    end
+  end
+  return nil
+end
+
+private fn http_req(method, url, opts)
+  let res = Http.request(method, url, opts)
+  if !res.ok
+    fail 'HTTP ' + method + ' ' + url + ' failed: ' + res.error
+  end
+  return res.value
+end
+
+private fn exec_http_effect(session, eff)
+  let args = eff.args
+  let method = 'GET'
+  if has?(args, 'method') and args.method != nil
+    set method = '' + args.method
+  end
+  let url = '' + args.url
+  let opts = {}
+  if has?(args, 'headers') and type(args.headers) == 'object'
+    set opts = put(opts, 'headers', args.headers)
+  end
+  if has?(args, 'body') and args.body != nil
+    set opts = put(opts, 'body', '' + args.body)
+  end
+  let resp = http_req(method, url, opts)
+  return HeyNativeApp.test_module_result(session, eff.call_id, true, {
+    status: resp.status,
+    body: resp.body
+  })
+end
+
+program
+  let origin = Env.default('BOOKSTORE_TEST_ORIGIN', 'http://127.0.0.1:18089')
+
+  # 1. Verify all 5 live HTTP routes directly against the running Bookstore server
+  let r_health = http_req('GET', origin + '/health', {})
+  assert_eq('GET /health status 200', r_health.status, 200)
+  let health_json = Json.decode(r_health.body)
+  assert_true('GET /health ok=true', health_json.ok == true)
+  assert_eq('GET /health routes=5', health_json.routes, 5)
+  assert_eq('GET /health count=4', health_json.count, 4)
+
+  let r_items = http_req('GET', origin + '/items', {})
+  assert_eq('GET /items status 200', r_items.status, 200)
+  let items_json = Json.decode(r_items.body)
+  assert_eq('GET /items returns 4 starter books', len(items_json.items), 4)
+
+  let r_sys = http_req('GET', origin + '/items?category=Systems', {})
+  assert_eq('GET /items?category=Systems status 200', r_sys.status, 200)
+  assert_eq('GET /items?category=Systems returns 2 books', len(Json.decode(r_sys.body).items), 2)
+
+  let r_one = http_req('GET', origin + '/items/1', {})
+  assert_eq('GET /items/1 status 200', r_one.status, 200)
+  assert_eq('GET /items/1 title', Json.decode(r_one.body).item.title, 'Designing Data-Intensive Applications')
+
+  let r_view = http_req('GET', origin + '/items/1/view', {})
+  assert_eq('GET /items/1/view status 200', r_view.status, 200)
+  assert_true('GET /items/1/view renders HTML book title', Text.contains?(r_view.body, 'Designing Data-Intensive Applications'))
+
+  # 2. Live cross-screen sync: Phone adds a book via POST /items -> Apple TV refreshes & updates QRCode
+  let phone = HeyNativeApp.test_start(BookshelfApp.spec(), {
+    platform: 'ios', width: 390, height: 844, origin: origin
+  })
+  set phone = exec_http_effect(phone, phone.last.effects[0])
+  assert_eq('phone synced 4 live books', len(phone.last.state.app_state.items), 4)
+
+  let tv = HeyNativeApp.test_start(BookshelfApp.spec(), {
+    platform: 'tvos', width: 1920, height: 1080, origin: origin
+  })
+  set tv = exec_http_effect(tv, tv.last.effects[0])
+  assert_eq('tv synced 4 live books', len(tv.last.state.app_state.items), 4)
+
+  # Phone user adds a new book live -> executes real POST /items
+  set phone = HeyNativeApp.test_press(phone, 'btn-add')
+  set phone = HeyNativeApp.test_type(phone, 'input-title', 'Zero to Production in Heyon')
+  set phone = HeyNativeApp.test_type(phone, 'input-author', 'Ada Lovelace')
+  set phone = HeyNativeApp.test_press(phone, 'add-category-Systems')
+  set phone = HeyNativeApp.test_type(phone, 'input-notes', 'Compiled native services and UI from one codebase.')
+  set phone = HeyNativeApp.test_press(phone, 'btn-save')
+  assert_eq('phone emits POST /items', phone.last.effects[0].args.method, 'POST')
+  set phone = exec_http_effect(phone, phone.last.effects[0])
+  assert_eq('phone now has 5 books', len(phone.last.state.app_state.items), 5)
+  assert_eq('phone newest book id=5', phone.last.state.app_state.items[0].id, '5')
+
+  # Apple TV refreshes from live server -> immediately focuses book #5 and points QRCode to /items/5/view
+  set tv = HeyNativeApp.test_press(tv, 'btn-refresh')
+  set tv = exec_http_effect(tv, tv.last.effects[0])
+  assert_eq('tv received 5 live books', len(tv.last.state.app_state.items), 5)
+  assert_eq('tv spotlight focuses new book', tv.last.state.app_state.items[0].title, 'Zero to Production in Heyon')
+  let qr_url = find_node_by_test_id(tv.last.state.instance.root, 'tv-qr-code').props.data
+  assert_eq('tv QRCode updated to /items/5/view', qr_url, origin + '/items/5/view')
+
+  # Scanning the exact QRCode URL on phone fetches live HTML for the newly created book
+  let r_qr = http_req('GET', qr_url, {})
+  assert_eq('GET QRCode URL status 200', r_qr.status, 200)
+  assert_true('QRCode HTML contains new book title', Text.contains?(r_qr.body, 'Zero to Production in Heyon'))
+
+  says 'PASS bookstore_live_sync_spec: all 5 routes and live client sync verified'
+end

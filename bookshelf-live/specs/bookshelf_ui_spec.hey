@@ -1,0 +1,36 @@
+spec 'Waypost Bookshelf Live UI, phone/TV layouts, filtering, focus, and QRCode suite'
+  expect stdout "PASS bookshelf_ui_spec: all checks passed\n"
+end
+
+import 'stdlib:Env'
+import 'stdlib:Files'
+import 'stdlib:Process'
+import 'stdlib:Text'
+
+private fn resolve_heyon_bin()
+  let e = Env.default('HEYON', '')
+  if len(e) > 0 and Files.exists?(e)
+    return e
+  end
+  let home = Env.default('HOME', '')
+  if len(home) > 0
+    let cand = Files.join(home, '.heyon/bin/heyon')
+    if Files.exists?(cand)
+      return cand
+    end
+  end
+  return 'heyon'
+end
+
+program
+  let heyon = resolve_heyon_bin()
+  let tr = Process.run_argv(['sh', 'bin/transpile'])
+  if tr['exit'] != 0
+    fail 'bin/transpile failed: ' + tr['stderr']
+  end
+  let run = Process.run_argv([heyon, 'specs/ui_suite.hey'])
+  if run['exit'] != 0
+    fail 'ui_suite failed: ' + run['stderr'] + run['stdout']
+  end
+  says Text.trim(run['stdout'])
+end

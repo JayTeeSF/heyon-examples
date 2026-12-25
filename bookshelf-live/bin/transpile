@@ -1,0 +1,19 @@
+#!/usr/bin/env sh
+# Transpile app/*.heyx -> build/app/*.hey using the locked hey_native package.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+HEYON="${HEYON:-$(command -v heyon 2>/dev/null || echo "$HOME/.heyon/bin/heyon")}"
+
+HEYX_TOOL=""
+for cand in "$ROOT"/.hey/packages/hey_native/*/tools/heyx.hey; do
+  if [ -f "$cand" ]; then HEYX_TOOL="$cand"; break; fi
+done
+if [ -z "$HEYX_TOOL" ]; then
+  echo "bookshelf_live: hey_native not installed; run: heyon package ensure --project . --locked" >&2
+  exit 1
+fi
+
+mkdir -p "$ROOT/build/config" "$ROOT/build/app"
+cp -f "$ROOT"/config/*.hey "$ROOT/build/config/"
+cd "$ROOT"
+exec "$HEYON" "$HEYX_TOOL" --dir "$ROOT/app" -o "$ROOT/build/app" "$@"

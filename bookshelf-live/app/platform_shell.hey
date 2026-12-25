@@ -1,0 +1,111 @@
+# Platform shell helpers for Waypost Bookshelf Live.
+# Isolates platform/TV detection, WaypostOrigin resolution, and TV scene projection
+# so app/BookshelfApp.heyx stays pure, declarative, and lint-clean.
+import 'stdlib:Text'
+import 'pkg:hey_tv/television'
+import 'pkg:hey_waypost_native/origin'
+import 'pkg:hey_waypost_native/client'
+import '../config/build_info.hey'
+import './book_contract.hey'
+
+private fn ps_str(obj, key, fallback)
+  if type(obj) == 'object' and has?(obj, key) and get(obj, key) != nil
+    return Text.trim('' + get(obj, key))
+  end
+  return fallback
+end
+
+private fn ps_int(obj, key, fallback)
+  if type(obj) == 'object' and has?(obj, key) and type(get(obj, key)) == 'integer'
+    return get(obj, key)
+  end
+  return fallback
+end
+
+module PlatformShell
+  exposes platform_name, is_tv?, theme_mode, client_config, clamp_index, tv_scene
+
+  fn platform_name(env)
+    let raw = Text.lower(ps_str(env, 'platform', 'ios'))
+    if raw == ''
+      return 'ios'
+    end
+    return raw
+  end
+
+  fn is_tv?(env)
+    if type(env) == 'object' and has?(env, 'tv') and env.tv == true
+      return true
+    end
+    let plat = PlatformShell.platform_name(env)
+    if plat == 'tvos' or plat == 'android_tv' or plat == 'google_tv' or plat == 'tv'
+      return true
+    end
+    let w = ps_int(env, 'width', 0)
+    let h = ps_int(env, 'height', 0)
+    if plat == 'android' and w >= 900 and w > h
+      return true
+    end
+    return false
+  end
+
+  fn theme_mode(env)
+    if PlatformShell.is_tv?(env)
+      return 'dark'
+    end
+    let cs = Text.lower(ps_str(env, 'color_scheme', ''))
+    if cs == 'dark' or cs == 'light'
+      return cs
+    end
+    return 'light'
+  end
+
+  fn client_config(env)
+    let plat = PlatformShell.platform_name(env)
+    let origin_override = ps_str(env, 'origin', '')
+    let resolved_origin = origin_override
+    if resolved_origin == '' and !(type(env) == 'object' and has?(env, 'offline') and env.offline == true)
+      let res = WaypostOrigin.resolve(env, {
+        dev_port: 8080,
+        platform: plat,
+        build_mode: BuildInfo.build_mode()
+      })
+      if res.ok
+        set resolved_origin = res.value
+      end
+    end
+    return WaypostNativeClient.config(resolved_origin, {
+      app_id: 'dev.heyon.bookshelf_live',
+      platform: plat,
+      build_mode: BuildInfo.build_mode(),
+      client_version: BuildInfo.version(),
+      client_git_sha: BuildInfo.git_sha()
+    })
+  end
+
+  fn clamp_index(idx, count)
+    if count <= 0
+      return 0
+    end
+    if idx < 0
+      return count - 1
+    end
+    if idx >= count
+      return 0
+    end
+    return idx
+  end
+
+  fn tv_scene(book, origin)
+    let qr_url = BookContract.item_view_url(origin, book.id)
+    return Television.scene({
+      id: 'bookshelf-' + book.id,
+      title: 'Waypost Bookshelf Live',
+      widgets: [
+        Television.text_widget('title', book.title),
+        Television.text_widget('author', book.author + ' · ' + book.category),
+        Television.qr_widget('book-qr', qr_url)
+      ]
+    })
+  end
+end

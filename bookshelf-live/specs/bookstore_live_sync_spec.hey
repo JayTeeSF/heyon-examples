@@ -1,0 +1,93 @@
+spec 'Waypost Bookshelf Live end-to-end live 5-route Bookstore API and POST /items sync'
+  expect stdout "PASS bookstore_live_sync_spec: all 5 routes and live client sync verified\n"
+end
+
+import 'stdlib:Env'
+import 'stdlib:Files'
+import 'stdlib:Process'
+import 'stdlib:Text'
+import 'stdlib:Time'
+
+private fn resolve_heyon_bin()
+  let e = Env.default('HEYON', '')
+  if len(e) > 0 and Files.exists?(e)
+    return e
+  end
+  let home = Env.default('HOME', '')
+  if len(home) > 0
+    let cand = Files.join(home, '.heyon/bin/heyon')
+    if Files.exists?(cand)
+      return cand
+    end
+  end
+  return 'heyon'
+end
+
+program
+  let heyon = resolve_heyon_bin()
+  let tr = Process.run_argv(['sh', 'bin/transpile'])
+  if tr['exit'] != 0
+    fail 'bin/transpile failed: ' + tr['stderr']
+  end
+
+  let bld = Process.run_argv([heyon, 'build', 'server/bookstore_api.hey', '-o', 'build/bookstore_api'])
+  if bld['exit'] != 0
+    fail 'heyon build bookstore_api failed: ' + bld['stderr']
+  end
+
+  let ts = Time.unix_ms()
+  let port = '' + (18100 + (ts % 9000))
+  let origin = 'http://127.0.0.1:' + port
+  let db_path = 'tmp/spec_bookstore_' + ts + '.json'
+  _ = Files.ensure_dir('tmp')
+
+  let spawned = Process.spawn(['build/bookstore_api'], {
+    env: {
+      'HEY_HOST': '127.0.0.1',
+      'HEY_PORT': port,
+      'BOOKSTORE_DB': db_path
+    }
+  })
+  if !spawned.ok
+    fail 'failed to spawn bookstore_api: ' + spawned.error
+  end
+  let server = spawned.value.child
+
+  # Wait up to 8 seconds for the Bookstore API to come up
+  let ready = false
+  let attempt = 0
+  while attempt < 80 and !ready
+    let probe = Process.run_argv(['curl', '-sf', origin + '/health'])
+    if probe['exit'] == 0
+      set ready = true
+    else
+      _ = Process.wait(server, 100)
+    end
+    set attempt = attempt + 1
+  end
+
+  if !ready
+    _ = Process.terminate(server)
+    _ = Process.wait(server, 500)
+    _ = Process.kill(server)
+    _ = Process.wait(server, 500)
+    fail 'Bookstore API server did not become ready on ' + origin
+  end
+
+  let run = Process.run_env_argv({
+    'BOOKSTORE_TEST_ORIGIN': origin
+  }, [heyon, 'specs/live_sync_suite.hey'])
+
+  _ = Process.terminate(server)
+  _ = Process.wait(server, 500)
+  _ = Process.kill(server)
+  _ = Process.wait(server, 500)
+  if Files.file?(db_path)
+    _ = Process.run_argv(['rm', '-f', db_path])
+  end
+
+  if run['exit'] != 0
+    fail 'live_sync_suite failed: ' + run['stderr'] + run['stdout']
+  end
+  says Text.trim(run['stdout'])
+end

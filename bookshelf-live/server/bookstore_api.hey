@@ -1,0 +1,153 @@
+# 5-Route Waypost Bookstore API server for Waypost Bookshelf Live.
+# Routes:
+#   1. GET  /health          -> JSON readiness & catalog count
+#   2. GET  /items           -> JSON book catalog (optional ?category=Books|Design|Systems)
+#   3. GET  /items/:id       -> JSON single book detail
+#   4. POST /items           -> JSON create book (validated via BookContract)
+#   5. GET  /items/:id/view  -> HTML book page (scanned from Apple TV / Google TV QRCode)
+import 'stdlib:Env'
+import 'stdlib:Files'
+import 'stdlib:Json'
+import 'stdlib:Text'
+import 'stdlib:Web'
+import '../app/book_contract.hey'
+
+private fn api_db_path()
+  return Env.default('BOOKSTORE_DB', 'tmp/bookstore_items.json')
+end
+
+private fn api_load_items()
+  let path = api_db_path()
+  if Files.file?(path)
+    let raw = Files.read_text(path)
+    if len(Text.trim(raw)) > 0
+      let decoded = Json.decode(raw)
+      if type(decoded) == 'array'
+        return decoded
+      end
+    end
+  end
+  let seed = BookContract.starter_books()
+  _ = Files.ensure_dir(Files.dirname(path))
+  _ = Files.write_text(path, Json.encode(seed))
+  return seed
+end
+
+private fn api_save_items(items)
+  let path = api_db_path()
+  _ = Files.ensure_dir(Files.dirname(path))
+  _ = Files.write_text(path, Json.encode(items))
+end
+
+private fn api_html_escape(s)
+  let out = Text.replace('' + s, '&', '&amp;')
+  set out = Text.replace(out, '<', '&lt;')
+  set out = Text.replace(out, '>', '&gt;')
+  set out = Text.replace(out, '"', '&quot;')
+  return out
+end
+
+private fn api_json_headers()
+  return {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'cache-control': 'no-store'
+  }
+end
+
+module BookstoreApi
+  exposes routes, handle_health, handle_list, handle_show, handle_create, handle_view
+
+  fn handle_health(req)
+    let items = api_load_items()
+    return Web.response(200, api_json_headers(), Json.encode({
+      ok: true,
+      service: 'bookshelf_live',
+      framework: 'waypost_bookstore_api',
+      routes: 5,
+      count: len(items)
+    }))
+  end
+
+  fn handle_list(req)
+    let items = api_load_items()
+    let cat = Web.query_param(req, 'category', '')
+    let shown = items
+    if cat != nil and len(Text.trim('' + cat)) > 0 and '' + cat != 'All'
+      set shown = items.filter(bind(BookContract.matches_category?, '' + cat))
+    end
+    return Web.response(200, api_json_headers(), Json.encode({items: shown}))
+  end
+
+  fn handle_show(req)
+    let id = Web.param(req, 'id')
+    let items = api_load_items()
+    let found = BookContract.find_by_id(items, id)
+    if found == nil
+      return Web.response(404, api_json_headers(), Json.encode({error: 'not_found', id: '' + id}))
+    end
+    return Web.response(200, api_json_headers(), Json.encode({item: found}))
+  end
+
+  fn handle_create(req)
+    let raw_body = Web.body(req)
+    if raw_body == nil or len(Text.trim('' + raw_body)) == 0
+      return Web.response(422, api_json_headers(), Json.encode({error: 'Empty JSON body.'}))
+    end
+    let parsed = Json.decode('' + raw_body)
+    let valid = BookContract.validate_create(parsed)
+    if !valid.ok
+      return Web.response(422, api_json_headers(), Json.encode({error: valid.error}))
+    end
+    let items = api_load_items()
+    let next_id = '' + (len(items) + 1)
+    let created = {...valid.value, id: next_id}
+    api_save_items([created, ...items])
+    return Web.response(201, api_json_headers(), Json.encode({item: created}))
+  end
+
+  fn handle_view(req)
+    let id = Web.param(req, 'id')
+    let items = api_load_items()
+    let found = BookContract.find_by_id(items, id)
+    if found == nil
+      return Web.response(404, {'content-type': 'text/html; charset=utf-8'}, '<!doctype html><html><body><h1>Book not found</h1></body></html>')
+    end
+    let page = join([
+      '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+      '<meta name="viewport" content="width=device-width,initial-scale=1">',
+      '<title>' + api_html_escape(found.title) + ' — Waypost Bookshelf Live</title>',
+      '<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#111;line-height:1.5}.badge{display:inline-block;padding:4px 10px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:13px;font-weight:600}</style>',
+      '</head><body>',
+      '<p class="badge">' + api_html_escape(found.category) + '</p>',
+      '<h1>' + api_html_escape(found.title) + '</h1>',
+      '<p><strong>' + api_html_escape(found.author) + '</strong></p>',
+      '<p>' + api_html_escape(found.notes) + '</p>',
+      '<p><a href="/items">JSON catalog</a></p>',
+      '</body></html>'
+    ], "\n")
+    return Web.html(page)
+  end
+
+  fn routes()
+    return Web.routes([
+      Web.get('/health', BookstoreApi.handle_health),
+      Web.get('/items', BookstoreApi.handle_list),
+      Web.get('/items/:id', BookstoreApi.handle_show),
+      Web.post('/items', BookstoreApi.handle_create),
+      Web.get('/items/:id/view', BookstoreApi.handle_view)
+    ])
+  end
+end
+
+program
+  let host = Env.default('HEY_HOST', '127.0.0.1')
+  let port_raw = Json.decode(Env.default('HEY_PORT', '8080'))
+  let port = 8080
+  if type(port_raw) == 'integer' and port_raw > 0 and port_raw <= 65535
+    set port = port_raw
+  end
+  _ = api_load_items()
+  says 'Waypost Bookstore API listening on http://' + host + ':' + port + ' (5 routes: GET /health, GET /items, GET /items/:id, POST /items, GET /items/:id/view)'
+  Web.serve(BookstoreApi.routes(), {host: host, port: port, workers: 1})
+end

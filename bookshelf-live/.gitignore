@@ -1,0 +1,5 @@
+.hey/
+build/
+dist/
+tmp/
+.DS_Store
